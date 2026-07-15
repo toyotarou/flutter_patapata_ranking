@@ -31,10 +31,10 @@ class RankingItem {
 
 const double kCardHeight = 64.0;
 const double kCardMargin = 8.0;
-const int kFlipDurationMs = 450;
-const int kFlipDelayMs = 80;
+const int kFlipDurationMs = 300;
+const int kFlipDelayMs = 50;
 
-// ダミーデータA（10件）
+// ダミーデータA（18件）
 const List<RankingItem> rankingA = [
   RankingItem(rank: 1, title: 'サマーラブ', artist: 'The Stars'),
   RankingItem(rank: 2, title: 'ミッドナイトブルー', artist: 'Neon Lights'),
@@ -46,9 +46,17 @@ const List<RankingItem> rankingA = [
   RankingItem(rank: 8, title: 'ランニング', artist: 'Sprint'),
   RankingItem(rank: 9, title: 'ドリームワールド', artist: 'Dreamers'),
   RankingItem(rank: 10, title: 'グッドナイト', artist: 'Twilight'),
+  RankingItem(rank: 11, title: 'スターダスト', artist: 'Comet'),
+  RankingItem(rank: 12, title: 'レインドロップス', artist: 'Shower'),
+  RankingItem(rank: 13, title: 'ネオンサイン', artist: 'City Lights'),
+  RankingItem(rank: 14, title: 'トワイライト', artist: 'Dusk'),
+  RankingItem(rank: 15, title: 'モーニングデュー', artist: 'Aurora'),
+  RankingItem(rank: 16, title: 'サイレントムーン', artist: 'Luna'),
+  RankingItem(rank: 17, title: 'エコーズ', artist: 'Resonance'),
+  RankingItem(rank: 18, title: 'ホライズン', artist: 'Skyline'),
 ];
 
-// ダミーデータB（10件）
+// ダミーデータB（12件）
 const List<RankingItem> rankingB = [
   RankingItem(rank: 1, title: 'ウィンターソング', artist: 'Frost'),
   RankingItem(rank: 2, title: 'サマーラブ', artist: 'The Stars'),
@@ -60,6 +68,8 @@ const List<RankingItem> rankingB = [
   RankingItem(rank: 8, title: 'ハートビート', artist: 'Pulse Band'),
   RankingItem(rank: 9, title: 'フォーエバーユング', artist: 'Ewig'),
   RankingItem(rank: 10, title: 'シャイニングスター', artist: 'Glow'),
+  RankingItem(rank: 11, title: 'スターダスト', artist: 'Comet'),
+  RankingItem(rank: 12, title: 'ネオンサイン', artist: 'City Lights'),
 ];
 
 // ========== 画面 ==========
@@ -72,31 +82,44 @@ class RankingPage extends StatefulWidget {
 }
 
 class _RankingPageState extends State<RankingPage> {
+  static const int _maxCount = 18;
+
   int _selectedIndex = 0;
   bool _isAnimating = false;
+  late List<RankingItem?> _slots;
 
-  List<RankingItem> get _currentRanking => _selectedIndex == 0 ? rankingA : rankingB;
+  final List<GlobalKey<_FlipSlotState>> _slotKeys = List.generate(_maxCount, (_) => GlobalKey<_FlipSlotState>());
 
-  final List<GlobalKey<_FlipItemState>> _itemKeys = List.generate(10, (_) => GlobalKey<_FlipItemState>());
+  @override
+  void initState() {
+    super.initState();
+    _slots = _buildSlots(rankingA);
+  }
+
+  List<RankingItem?> _buildSlots(List<RankingItem> ranking) {
+    return List.generate(_maxCount, (i) => i < ranking.length ? ranking[i] : null);
+  }
 
   Future<void> _switchRanking(int index) async {
     if (_isAnimating || index == _selectedIndex) return;
 
-    final next = index == 0 ? rankingA : rankingB;
+    final nextRanking = index == 0 ? rankingA : rankingB;
+    final nextSlots = _buildSlots(nextRanking);
 
     setState(() {
       _isAnimating = true;
       _selectedIndex = index;
     });
 
-    for (int i = 0; i < next.length; i++) {
+    for (int i = 0; i < _maxCount; i++) {
       await Future.delayed(Duration(milliseconds: i * kFlipDelayMs));
-      _itemKeys[i].currentState?.flip(next[i]);
+      _slotKeys[i].currentState?.flip(nextSlots[i]);
     }
 
     await Future.delayed(const Duration(milliseconds: kFlipDurationMs + 50));
 
     setState(() {
+      _slots = nextSlots;
       _isAnimating = false;
     });
   }
@@ -116,9 +139,9 @@ class _RankingPageState extends State<RankingPage> {
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: _currentRanking.length,
+              itemCount: _maxCount,
               itemBuilder: (context, index) {
-                return FlipItem(key: _itemKeys[index], item: _currentRanking[index]);
+                return FlipSlot(key: _slotKeys[index], item: _slots[index]);
               },
             ),
           ),
@@ -176,23 +199,26 @@ class _TabButton extends StatelessWidget {
   }
 }
 
-// ========== FlipItem ==========
+// ========== FlipSlot ==========
 
-class FlipItem extends StatefulWidget {
-  final RankingItem item;
+class FlipSlot extends StatefulWidget {
+  final RankingItem? item;
 
-  const FlipItem({super.key, required this.item});
+  const FlipSlot({super.key, required this.item});
 
   @override
-  State<FlipItem> createState() => _FlipItemState();
+  State<FlipSlot> createState() => _FlipSlotState();
 }
 
-class _FlipItemState extends State<FlipItem> with SingleTickerProviderStateMixin {
+class _FlipSlotState extends State<FlipSlot> with TickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _animation;
 
-  late RankingItem _frontItem;
-  late RankingItem _backItem;
+  late AnimationController _sizeController;
+  late Animation<double> _sizeAnimation;
+
+  RankingItem? _frontItem;
+  RankingItem? _backItem;
 
   @override
   void initState() {
@@ -209,16 +235,53 @@ class _FlipItemState extends State<FlipItem> with SingleTickerProviderStateMixin
       begin: 0,
       end: pi,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+
+    _sizeController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+      value: widget.item != null ? 1.0 : 0.0,
+    );
+    _sizeAnimation = CurvedAnimation(parent: _sizeController, curve: Curves.easeInOut);
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _sizeController.dispose();
     super.dispose();
   }
 
-  Future<void> flip(RankingItem nextItem) async {
+  Future<void> flip(RankingItem? nextItem) async {
     if (_controller.isAnimating) return;
+
+    final bool currentHasItem = _frontItem != null;
+    final bool nextHasItem = nextItem != null;
+
+    // 空 → 内容あり: 高さを広げてからパタパタ
+    if (!currentHasItem && nextHasItem) {
+      setState(() => _backItem = nextItem);
+      await _sizeController.forward();
+      await _doFlip(nextItem);
+      return;
+    }
+
+    // 内容あり → 空: パタパタしてから縮む
+    if (currentHasItem && !nextHasItem) {
+      await _doFlip(null);
+      await _sizeController.reverse();
+      return;
+    }
+
+    // 内容あり → 内容あり: 普通にパタパタ
+    if (currentHasItem && nextHasItem) {
+      await _doFlip(nextItem);
+      return;
+    }
+
+    // 空 → 空: 何もしない
+  }
+
+  Future<void> _doFlip(RankingItem? nextItem) async {
     setState(() => _backItem = nextItem);
     await _controller.forward(from: 0);
     setState(() => _frontItem = _backItem);
@@ -227,29 +290,45 @@ class _FlipItemState extends State<FlipItem> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, _) {
-        final angle = _animation.value;
-        final isFront = angle < pi / 2;
-        final displayItem = isFront ? _frontItem : _backItem;
-        final rotateAngle = isFront ? angle : angle - pi;
+    return SizeTransition(
+      sizeFactor: _sizeAnimation,
+      axisAlignment: -1.0,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: kCardMargin),
+        child: AnimatedBuilder(
+          animation: _animation,
+          builder: (context, _) {
+            final angle = _animation.value;
+            final isFront = angle < pi / 2;
+            final displayItem = isFront ? _frontItem : _backItem;
+            final rotateAngle = isFront ? angle : angle - pi;
 
-        return Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.identity()
-            ..setEntry(3, 2, 0.001)
-            ..rotateX(rotateAngle),
-          child: _buildCard(displayItem),
-        );
-      },
+            return Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.001)
+                ..rotateX(rotateAngle),
+              child: _buildCard(displayItem),
+            );
+          },
+        ),
+      ),
     );
   }
 
-  Widget _buildCard(RankingItem item) {
+  Widget _buildCard(RankingItem? item) {
+    if (item == null) {
+      return Container(
+        height: kCardHeight,
+        decoration: BoxDecoration(
+          color: const Color(0xFF2D1B4E).withValues(alpha: 0.3),
+          borderRadius: BorderRadius.circular(8),
+        ),
+      );
+    }
+
     return Container(
       height: kCardHeight,
-      margin: const EdgeInsets.only(bottom: kCardMargin),
       decoration: BoxDecoration(color: const Color(0xFF2D1B4E), borderRadius: BorderRadius.circular(8)),
       child: ListTile(
         leading: Text(
