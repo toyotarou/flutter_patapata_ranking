@@ -83,6 +83,7 @@ class RankingPage extends StatefulWidget {
 
 class _RankingPageState extends State<RankingPage> {
   static const int _maxCount = 18;
+  static const double _slotHeight = kCardHeight + kCardMargin;
 
   int _selectedIndex = 0;
   bool _isAnimating = false;
@@ -90,10 +91,18 @@ class _RankingPageState extends State<RankingPage> {
 
   final List<GlobalKey<_FlipSlotState>> _slotKeys = List.generate(_maxCount, (_) => GlobalKey<_FlipSlotState>());
 
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void initState() {
     super.initState();
     _slots = _buildSlots(rankingA);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   List<RankingItem?> _buildSlots(List<RankingItem> ranking) {
@@ -106,17 +115,50 @@ class _RankingPageState extends State<RankingPage> {
     final nextRanking = index == 0 ? rankingA : rankingB;
     final nextSlots = _buildSlots(nextRanking);
 
+    // ボタンを押したら先頭に戻す
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+
     setState(() {
       _isAnimating = true;
       _selectedIndex = index;
     });
 
+    // 画面に収まる枚数を取得
+    final viewportHeight = _scrollController.hasClients ? _scrollController.position.viewportDimension : 600.0;
+    final visibleCount = (viewportHeight / _slotHeight).floor();
+
     for (int i = 0; i < _maxCount; i++) {
       await Future.delayed(Duration(milliseconds: i * kFlipDelayMs));
       _slotKeys[i].currentState?.flip(nextSlots[i]);
+
+      // 画面外に出るタイミングでスクロール追従
+      if (i >= visibleCount - 1 && _scrollController.hasClients) {
+        final targetOffset = (i - visibleCount + 2) * _slotHeight;
+        final maxOffset = _scrollController.position.maxScrollExtent;
+        _scrollController.animateTo(
+          targetOffset.clamp(0.0, maxOffset),
+          duration: Duration(milliseconds: kFlipDelayMs + 20),
+          curve: Curves.easeOut,
+        );
+      }
     }
 
-    await Future.delayed(const Duration(milliseconds: kFlipDurationMs + 50));
+    // SizeTransition も含めて完了待機
+    await Future.delayed(const Duration(milliseconds: kFlipDurationMs + 350));
+
+    // SizeTransition完了後に改めて末尾までスクロール（見切れ防止）
+    if (_scrollController.hasClients) {
+      final maxOffset = _scrollController.position.maxScrollExtent;
+      if (_scrollController.offset < maxOffset) {
+        await _scrollController.animateTo(
+          maxOffset,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    }
 
     setState(() {
       _slots = nextSlots;
@@ -138,6 +180,7 @@ class _RankingPageState extends State<RankingPage> {
           const SizedBox(height: 8),
           Expanded(
             child: ListView.builder(
+              controller: _scrollController,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: _maxCount,
               itemBuilder: (context, index) {
